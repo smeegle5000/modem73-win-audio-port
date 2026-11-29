@@ -12,11 +12,13 @@ commit `cb26c36` on branch `audio-port`.
 - Linux is built and pushed to `smeegle5000/modem73-audio-port`, branch
   `audio-port`, on top of upstream tag `v2.5.0`.
 - `audio-port/test/run_tests.sh` passes 19/19, plus `fragments` with
-  `M73_ARGS=--frag`. All of these ran against `fake_audio.py`. **Nothing
-  has run on the radios yet.**
+  `M73_ARGS=--frag`. All of these ran against `fake_audio.py`.
+- **On the radios (2026-11-29):** a full `examples/bench.py` run between
+  station A (Linux) and station B (the Windows build) passed. Results are
+  under "On-air results" below.
+- The Windows build is in `smeegle5000/modem73-win-audio-port`.
 - Not done yet:
-  - bench test on station A;
-  - the Windows build, for station B;
+  - `frag` on air (fragmentation was off on both stations);
   - modem73_chat's `ports.py` moved onto the new port. That's a change in
     the modem73_chat project, so say so when starting it.
   - the `channel` event. It's in `SPEC_DRAFT.md` but not built.
@@ -83,7 +85,33 @@ commit `cb26c36` on branch `audio-port`.
   fast reply access. It isn't applied in ranked + sync_only CSMA, where
   the responder rule doesn't fit.
 
-## Things learned while testing (fake audio, not radios yet)
+## On-air results (2026-11-29, bench.py, A Linux <-> B Windows)
+
+The link was BPSK 1/4 N. A->B ran at about 14.7 dB. B->A ran at 3.7-4.0
+dB with 4-5% BER, which is the known B->A weakness and wider than the
+~7 dB noted before. Log: `examples/bench-s-20261129-133940.jsonl` on A.
+
+| Test | Result |
+|---|---|
+| timing | Tones heard within 5 ms of the clip, both ways. modem73 adds about 1.0 s per transmission (signature lead, PTT lead/tail). |
+| data | A->B 4/5: one lost, and another of the ones received came in at 2.6 dB / 12% BER, so it was the link. B->A 5/5. |
+| answer | With `answer`, the reply keyed up 1.6-2.0 s after the prompt ended; without, 7.1-9.1 s. |
+| lease | **Leases on:** the queued tone waited for the Bell, both ways, and the Bell decoded 100%. It keyed up 2.5 s (A->B) and 6.5 s (B->A) after the Bell ended. **Leases off:** it keyed over the Bell, 7.7 s and 2.1 s before the end, and only 53% / 91% of the Bell text decoded. So leases are needed on these stations' CSMA settings. |
+| stop | Both stations, B on WASAPI too: TX flag off 107 ms (A) / 149 ms (B) after `tx_stop`; operators saw the radios unkey; the next tone went out normally. `tx_cancel` fine both ways. |
+| kiss | Jobs with `source: "kiss"`, received both ways. |
+| tui | OK on both stations, the PDCurses TUI on B included. |
+| soak | 3 min: no false Bell locks, no gap flags, no `sample_index` breaks on either station. |
+
+Worth knowing:
+- **RX audio levels are low** on both stations: tone peaks of
+  0.021-0.034 against 0.5 sent, at the edge of bench.py's "very low"
+  warning (0.02). More RX audio would give Bell and tone detection more
+  margin.
+- **After a Bell frame, the next TX waits 2.5-6.5 s** (lease runs out,
+  then CSMA's full quiet time and random wait), as predicted. That's the
+  figure to use when timing modem73_chat's Bell/CW acks.
+
+## Things learned while testing (fake audio)
 
 - **Without leases**, in sync-only CSMA, another client's TX keyed up
   right over a Bell transmission. **With leases** it waited. That's the
@@ -138,7 +166,13 @@ Use `pgrep -af 'fake_audio|modem73 -h'`, and don't `pkill` from a shell
 whose own command line matches the pattern. That killed a test shell
 once.
 
-## Bench testing plan (not started)
+## Bench testing plan
+
+**2026-11-29:** Bell 103 loopback worked both ways on the radios.
+`examples/bench.py` (`-r` on one station, `-s` on the other) now runs the
+rest automatically, coordinating over the air: timing, data/frag, answer,
+leases, stop/cancel, KISS, soak, plus the TUI check. See
+`examples/README.md`. The steps below are the plan it covers.
 
 1. Install this build on station A, with spare ports first and then the
    real ones. Station B keeps its current build for now.

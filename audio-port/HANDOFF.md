@@ -6,6 +6,8 @@ Linux box (`modem73-fork/CLAUDE.md`, `BACKGROUND.md`, `SPEC_DRAFT.md`,
 `reference/`). This file carries what matters from them. Written
 2026-11-29.
 
+**Making the Windows release?** Read `WINDOWS_RELEASE.md` after this file.
+
 Read in this order:
 1. this file;
 2. `WINDOWS_PORT.md`, if doing the Windows port;
@@ -104,16 +106,17 @@ sometimes about 7 dB worse than A→B.
 
 - **Linux is done.** It has every feature in `AUDIO_PORT.md`, and
   `audio-port/test/run_tests.sh` passes 19 of 19 tests against the fake
-  sound card. **Nothing has been run on the radios yet.**
+  sound card. **On the radios (2026-11-29):** a full `examples/bench.py`
+  run between A and B passed; see `NOTES.md` > "On-air results".
 - The change to modem73's own Linux files is about 50 lines, all marked.
   `git grep -n modem73-audio-port -- ':!audio-port'` lists them.
 - **Windows is done too** (2026-11-29), in smeegle5000/modem73-win-audio-port:
   the same tests pass, plus Windows-only checks. `WINDOWS_PORT.md` >
   "Where it stands" has what's left to check on the station.
 - Next steps, in order:
-  1. ~~The Windows port~~ (done; TUI and WASAPI `tx_stop` still to check
-     on station B).
-  2. Bench test on both stations (`NOTES.md` has the plan).
+  1. ~~The Windows port~~ (done, and checked on station B).
+  2. ~~Bench test on both stations~~ (done; only `frag` is left, with
+     `--frag` on both modem73s).
   3. Move modem73_chat's `ports.py` (its `AudioPort` client) onto the new
      port. That's a change in the modem73_chat project, not here, so say so
      when starting it. Until then, modem73_chat's CW/Bell/APRS can't run

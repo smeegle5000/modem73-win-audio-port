@@ -203,8 +203,10 @@ The port is done and passes its tests against the fake sound card:
   control-port `restart` comes back on the same port;
 - the same `audio_port.hh` builds and passes on Linux (run in WSL Ubuntu).
 
-Not yet checked: the PDCurses TUI by eye, and `tx_stop` on a real
-sound card under WASAPI. Both need the station.
+Both checked on station B on 2026-11-29 (`examples/bench.py`): the
+PDCurses TUI by eye, and `tx_stop` on WASAPI (TX flag off 149 ms after
+the stop, the radio unkeyed, the next TX fine). See `NOTES.md` >
+"On-air results".
 
 Build snags found on the way:
 - `make` needs `WINDRES=windres` as well:

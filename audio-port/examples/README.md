@@ -1,6 +1,6 @@
 # Audio port example scripts
 
-Three small Python clients for modem73's audio port (wire format:
+Small Python clients for modem73's audio port (wire format:
 `../AUDIO_PORT.md`), for trying the port by hand on a real station and as
 starting points for your own modes. Standard library only (Python 3),
 so they run on any station without installing anything.
@@ -10,7 +10,8 @@ so they run on any station without installing anything.
 | `send_test_tone.py` | Does TX through the port work, and how long does a clip take to get on air? |
 | `record_audio_port.py` | What is modem73 hearing? Saves RX audio to a WAV and checks the stream |
 | `bell103.py` | A whole mode modem73 knows nothing about (Bell 103), over the port: send, receive with busy leases, loopback |
-| `port.py` | The client the three share (not run on its own) |
+| `bench.py` | The on-air bench test: two stations, every test case, timing sent over the radio |
+| `port.py` | The client the scripts share (not run on its own) |
 
 Each takes the audio port as `host:port`, `host` or `:port`; the default
 is `127.0.0.1:8074`. Run them from this folder (they import `port.py`).
@@ -167,6 +168,126 @@ then on A `python3 bell103.py send :8074 "CQ CQ DE VK6SME"`.
 
 ---
 
+## bench.py
+
+The on-air bench test. Run it on both stations at once: `-r` on one
+(start it first), `-s` on the other. The two scripts talk to each other
+over the radio using modem73 data packets in the stations' current mode,
+and go through every test in both directions. Each station measures with
+its own RX audio and `sample_index` and sends what it measured back over
+the air, so the two clocks don't need to agree. When a test needs someone
+to watch a radio or a screen, it waits for Enter first, then asks what
+was seen and records the answer.
+
+    python3 bench.py -r [--port HOST:PORT] [--kiss HOST:PORT]
+    python3 bench.py -s [--port HOST:PORT] [--kiss HOST:PORT] [--soak MIN]
+                        [--only timing,data,...] [--one-way] [--level 0..1]
+
+| Option | Default | |
+|---|---|---|
+| `--port` | `127.0.0.1:8074` | this station's audio port |
+| `--kiss` | `127.0.0.1:8001` | this station's KISS port, for the `kiss` test (skipped if nothing is there) |
+| `--soak` | `3` | minutes for the `soak` test |
+| `--only` | all | comma-separated tests to run |
+| `--one-way` | off | only S->R, not R->S as well |
+| `--level` | `0.5` | test tone and Bell level |
+| `--control` | `127.0.0.1:8073` | this station's control port: `get_config`'s `payload_size` sizes the control packets to fit the mode |
+| `--chunk` | `200` | largest control packet. It's lowered to fit the mode, and if modem73 still drops one as too big, the message is sent again in smaller pieces |
+| `--auto` | off | answer every prompt "y" (for trying it without radios, below) |
+| `--auto-delay` | `1` | with `--auto`: seconds before each answer (a slow operator) |
+
+> It **keys both radios**, repeatedly, for about 25 minutes with the
+> default 3-minute soak. Both stations must be on a frequency you may
+> use, in the same modem73 mode. Nothing else (modem73_chat, other KISS
+> clients) should be using the two modem73s: they'd see the test packets
+> as KISS frames.
+
+**The tests:**
+
+| Test | What happens | Passes when |
+|---|---|---|
+| `timing` | X sends a 2 s tone (843.75 Hz, clear of Bell and of modem73's 1500 Hz lead tone) | Y heard 2000 ms ± 120 ms, no clipping. Also shows CSMA's draw, `air_ms`, the lead/tail overhead and X's own TX flag. |
+| `tui` | after `timing`, each station's operator checks the TUI | `TX  2.0s` in RECENT and AUDIO PORT on (answer `s` if there's no TUI) |
+| `data` | 5 DATA_TX packets | Y got all 5 as DATA_RX, with SNR, BER and mode shown |
+| `frag` | one 3000-byte DATA_TX | one job, received whole (same CRC). Skipped without sending if either station has fragmentation off (read from its control port), or if the sender refuses the packet. |
+| `answer` | Y replies to X's 1 s prompt tone, with `answer` and without | with `answer`, `responder` is true. The time to key up is shown for both. |
+| `lease` | X sends 12 s of Bell 103; Y's Bell receiver holds busy leases, and Y queues a tone 2 s into the Bell | Y's tone waits until the Bell has ended. Then again with leases off, for comparison (shown as INFO). |
+| `stop` | **manual**: X's operator watches X's radio. A 10 s tone, `tx_stop` 4 s after PTT on, then a 1 s tone | the tone was cut, `tx_dropped` `stopped`, the 1 s tone went out, and the operator saw the radio unkey |
+| `cancel` | X takes a lease, queues a tone, `tx_cancel`s it | `cancelled`, never keyed, Y heard nothing |
+| `kiss` | X sends a frame to its own KISS port | it's a job with `source: "kiss"`, and Y received it |
+| `soak` | both listen for `--soak` minutes with Bell leases on, and send some traffic | no false Bell locks, no gap flags, no breaks in `sample_index` |
+
+X is the transmitting station and Y the other one; each test runs S->R,
+then R->S.
+
+Output on S, from a run over the fake channel (below):
+
+    == timing S->R ==
+      [S] sent 2 s tone: on air 2901 ms
+    PASS  timing S->R: heard 2027 ms (+27 ms), peak 0.497; on air 2901 ms for a 2000 ms clip (901 ms of lead tone, PTT lead/tail), CSMA drew 300+1195 ms, TX flag 2901 ms
+    ...
+    PASS  answer S->R: answer=True: keyed up 1429 ms after the prompt ended (quiet 300 + random 1043 ms, responder True)
+    INFO  answer S->R: answer=False: keyed up 3925 ms after the prompt ended (quiet 823 + random 3019 ms, responder False)
+    PASS  lease S->R: leases on: 39 leases, decoded 100% of the text; tone keyed up 6635 ms after the Bell ended
+    PASS  stop S->R: stopped 4012 ms after PTT on; tone heard 3243 ms; tx_dropped 'stopped' 0 ms after the stop; TX flag off 64 ms after it; next tone heard 1003 ms; operator: 'y'
+
+At the end S prints a summary of every result. Both stations write
+everything they measured to `bench-s-<time>.jsonl` / `bench-r-<time>.jsonl`
+in the folder they run in.
+
+**Lost packets.** A packet that doesn't decode is normal on air, so
+either side's message can go missing at any point, including around
+the prompts:
+- S sends every request again after 30 s with no answer.
+- R answers a repeat of something it has already answered with the same
+  answer again (its first answer was lost).
+- R answers a repeat of something it's still on (its operator hasn't
+  answered yet, or the test is still running) with "busy". S then keeps
+  waiting, asking again every 60 s, for as long as R keeps saying busy.
+  So an operator at R can take as long as they like.
+- After 4 silences in a row, S asks its operator whether to retry, skip
+  that test or quit.
+- When R finishes its part of a test, it sends its result ("done") at
+  once, so S never sits waiting to see something that isn't going to
+  happen (a packet R's modem73 dropped, say). If "done" is lost, S asks
+  for the result. R holds "done" back when S is the one measuring right
+  after R's transmission (the `answer` and `lease` tests), so that packet
+  doesn't get in the way.
+
+A test whose own tone or packet was lost shows as FAIL ("heard no
+tone"). Run just that test again with `--only`. Ctrl-C on either
+station sends `tx_stop` before quitting, so nothing is left keyed.
+
+**Reading the numbers:**
+- **"heard" shorter than the clip** means the radio clipped the start
+  (PTT or VOX too slow for modem73's lead). Longer means the tone tracker
+  hung on, which is unlikely.
+- **"lead tone"** is `air_ms` minus the clip: modem73's signature lead,
+  gap and tail around every transmission.
+- **"keyed up N ms after the Bell ended"** with leases on is what a
+  Bell/CW user waits after their frame: the lease runs out, then CSMA's
+  full quiet time and random wait. Fake-channel runs gave 4–7 s.
+- **leases off, "held it off"** means modem73's own CSMA heard the Bell
+  anyway (normal CSMA can; sync-only can't). "keyed up ... BEFORE the
+  Bell ended" means it transmitted over it, which is what leases are for.
+
+**Trying it without radios:** `../test/fake_channel.py` joins two
+modem73s like two radios on one frequency (half duplex, low noise):
+
+    python3 ../test/fake_channel.py 9800 9810 &
+    ../../modem73 -h --config /tmp/a.settings --ptt none --frag -d tcp:127.0.0.1:9800 -p 9801 --control-port 9803 --audio-port 9804 &
+    ../../modem73 -h --config /tmp/b.settings --ptt none --frag -d tcp:127.0.0.1:9810 -p 9811 --control-port 9813 --audio-port 9814 &
+    python3 bench.py -r --port :9814 --kiss :9811 --auto &
+    python3 bench.py -s --port :9804 --kiss :9801 --auto --soak 1
+
+(empty files for the two `--config`s). Every test passed this way on
+2026-11-29. `fake_channel.py --drop 0.3` loses 30% of transmissions,
+whole. With that, and `--auto-delay 50` on R, a run lost 27
+transmissions and got through with 26 re-sends and 3 "busy" answers,
+without stalling.
+
+---
+
 ## What these scripts use, and what is tested
 
 Every function of the audio port, with:
@@ -248,6 +369,7 @@ Every function of the audio port, with:
 
 Nothing automatic checks the RX flags 0x01 and 0x02, `tx_dropped` with
 reason `error`, the queue-full refusal, `oper_mode` on DATA_TX,
-`source: "modem"`, the 8 MB disconnect, or the settings and TUI. None of
-the three scripts uses DATA_TX / DATA_RX, `tx_stop`, `tx_cancel` or
-`queue`; a client of those today has the automated tests as its example.
+`source: "modem"`, the 8 MB disconnect, or the settings and TUI. The
+three small scripts don't use DATA_TX / DATA_RX, `tx_stop`, `tx_cancel`
+or `queue`. `bench.py` uses all of these except `queue`, and also the TX
+flag (0x01); the automated tests are the other example.
