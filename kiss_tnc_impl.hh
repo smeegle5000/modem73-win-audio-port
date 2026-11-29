@@ -216,6 +216,10 @@ class KISSTNC {
 public:
     PerfLogger perf_log_;
     std::function<void(const RxFrameInfo&)> rx_frame_callback;
+    std::function<void(const float* samples, int n)> rx_tap;  // modem73-audio-port
+    audio_port::TxHooks tx_hooks;  // modem73-audio-port
+    std::function<void(const std::vector<uint8_t>&, const RxFrameInfo&)> rx_frame_hook;  // modem73-audio-port
+    friend class audio_port::Harness;  // modem73-audio-port
 
     KISSTNC(const TNCConfig& config) : config_(config) {
         // Allocate OFDM encoder/decoder
@@ -814,7 +818,9 @@ private:
                                      pkt.enqueue_ms >= rx_ms &&
                                      pkt.enqueue_ms - rx_ms <= 5000 &&
                                      steady_now_ms() - rx_ms <= 8000;
+                    if (pkt.job_tag.answer && !(csma_ranked && csma_sync_only)) gcfg.responder = true;  // modem73-audio-port
                     CsmaGate gate(gcfg, (uint32_t)gen());
+                    if (tx_hooks.waiting) tx_hooks.waiting(pkt.job_tag, gate.quiet_needed_ms(), gate.contention_drawn_ms(), gcfg.responder);  // modem73-audio-port
 #ifdef WITH_UI
                     if (g_ui_state) g_ui_state->csma_window_ms = gate.window_ms();
 #endif
@@ -837,6 +843,7 @@ private:
                             beacon_yield = true;
                             break;
                         }
+                        if (tx_hooks.cancelled && tx_hooks.cancelled(pkt.job_tag)) { beacon_yield = true; break; }  // modem73-audio-port
                         bool alive = audio_->capture_alive();
                         float level_db = audio_->instant_level_db(carrier_sense_ms);
                         bool allowed = is_tx_allowed();
@@ -950,8 +957,10 @@ private:
                         g_ui_state->tx_queue_size = tx_queue_.size();
                     }
 #endif
+                    if (tx_hooks.begin) tx_hooks.begin(cur.job_tag);  // modem73-audio-port
                     bool sent = transmit(cur.data, cur.oper_mode, first, !have_next,
-                                         cur.beacon);
+                                         cur.beacon, cur.job_tag.raw.get());  // modem73-audio-port
+                    if (tx_hooks.end) tx_hooks.end(cur.job_tag, sent, !have_next);  // modem73-audio-port
                     if (!have_next) {
                         if (!cur.beacon)
                             last_burst_end = steady_now_ms();
@@ -1060,7 +1069,8 @@ private:
     }
 
     bool transmit(const std::vector<uint8_t>& data, int oper_mode_override = -1,
-                  bool first = true, bool last = true, bool beacon = false) {
+                  bool first = true, bool last = true, bool beacon = false,
+                  const std::vector<float>* raw = nullptr) {  // modem73-audio-port
         while (alc_tune_active_.load() && g_running)
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         tx_on_air_ = true;
@@ -1068,6 +1078,7 @@ private:
 
         if (beacon) {
             ui_log("TX: presence tone");
+        } else if (raw) { ui_log("TX: " + audio_port::clip_mode(raw->size(), config_.sample_rate));  // modem73-audio-port
         } else if (oper_mode_override >= 0) {
             ui_log("TX: " + std::to_string(data.size()) + " bytes (mode override)");
         } else {
@@ -1092,6 +1103,7 @@ private:
                 : config_.modem_type == 1
                     ? MFSK_MODE_NAMES[config_.mfsk_mode]
                     : ofdm_mode_name(tx_mode);
+            if (raw) mname = audio_port::clip_mode(raw->size(), config_.sample_rate);  // modem73-audio-port
             g_ui_state->add_packet(true, data.size(), 0, -1.0f, mname);
         }
 #endif
@@ -1112,6 +1124,8 @@ private:
         std::vector<float> samples;
         if (beacon) {
             // tone only, no data frame
+        } else if (raw) {  // modem73-audio-port
+            samples = *raw;
         } else if (config_.modem_type == 1) {
             samples = mfsk_encoder_->encode(
                 framed_data.data(), framed_data.size(),
@@ -1425,6 +1439,7 @@ private:
                 while (rx_history_.size() > RX_HISTORY_MAX)
                     rx_history_.pop_front();
             }
+            if (rx_frame_hook) rx_frame_hook(payload, info);  // modem73-audio-port
 
 #ifdef WITH_UI
             if (g_ui_state)
@@ -1724,6 +1739,7 @@ private:
         while (rx_running_ && g_running) {
             int n = audio_->read(buffer.data(), buffer.size());
             if (n > 0) {
+                if (rx_tap) rx_tap(buffer.data(), n);  // modem73-audio-port
                 bool blanking = tx_blanking_active_.load();
 
                 {

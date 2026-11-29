@@ -14,6 +14,7 @@
 #include <chrono>
 #include <functional>
 #include <sstream>
+#include "audio-port/options.hh"  // modem73-audio-port
 #include <iomanip>
 #include <cstring>
 #include <cctype>
@@ -901,6 +902,7 @@ struct TNCUIState {
         add("control_port=%d\n", control_port);
         add("bind_address=%s\n", bind_address.c_str());
         add("control_bind_address=%s\n", control_bind_address.c_str());
+        out += audio_port::settings_text();  // modem73-audio-port
         out += "# Utils\n";
         add("random_data_size=%d\n", random_data_size);
         add("utils_testing=%d\n", utils_testing_open ? 1 : 0);
@@ -1120,6 +1122,7 @@ struct TNCUIState {
         }
         else if (strcmp(key, "bind_address") == 0) bind_address = value;
         else if (strcmp(key, "control_bind_address") == 0) control_bind_address = value;
+        else if (audio_port::take_setting(key, value)) {}  // modem73-audio-port
         else if (strcmp(key, "random_data_size") == 0) {
             int v = atoi(value);
             if (v >= 0 && v <= 65535) random_data_size = v;

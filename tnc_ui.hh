@@ -75,6 +75,7 @@ public:
     }
 
     static int config_tab_of(int f) {
+        if (f == FIELD_AUDIO_PORT_ON || f == FIELD_AUDIO_PORT) return 1;  // modem73-audio-port
         if (f == FIELD_NET_PORT || f == FIELD_CONTROL_PORT || f == FIELD_LAN_MODE ||
             f == FIELD_NET_AUDIO || f == FIELD_RESTART) return 1;
         if (f == FIELD_STYLE_ICONS || f == FIELD_STYLE_THEME || f == FIELD_STYLE_GRAPH) return 2;
@@ -333,6 +334,7 @@ private:
         FIELD_LAN_MODE,
         FIELD_NET_AUDIO,
         FIELD_RESTART,
+        FIELD_AUDIO_PORT_ON, FIELD_AUDIO_PORT,  // modem73-audio-port
         FIELD_STYLE_ICONS,
         FIELD_STYLE_THEME,
         FIELD_STYLE_GRAPH,
@@ -717,6 +719,8 @@ private:
                         adjust_field(1);
                     } else if (current_field_ == FIELD_LAN_MODE) {
                         adjust_field(1);
+                    } else if (current_field_ == FIELD_AUDIO_PORT_ON) { adjust_field(1);  // modem73-audio-port
+                    } else if (current_field_ == FIELD_AUDIO_PORT) { edit_text_field(FIELD_AUDIO_PORT);  // modem73-audio-port
                     } else if (current_field_ == FIELD_NET_AUDIO) {
                         edit_text_field(FIELD_NET_AUDIO);
                     } else if (current_field_ == FIELD_CONTROL_PORT) {
@@ -976,7 +980,7 @@ private:
                             show_ptt_type_dialog();
                         } else if (field == FIELD_RESTART || field == FIELD_RESTART_MODEM) {
                             confirm_restart();
-                        } else if (field == FIELD_NET_AUDIO) {
+                        } else if (field == FIELD_NET_AUDIO || field == FIELD_AUDIO_PORT) {  // modem73-audio-port
                             edit_text_field(field);
                         } else if (field >= FIELD_MODULATION) {
                             if (event.x < 22) adjust_field(-1);
@@ -1090,6 +1094,8 @@ private:
             max_len = 5;
         } else if (field == FIELD_CONTROL_PORT) {
             max_len = 5;
+        } else if (field == FIELD_AUDIO_PORT) {  // modem73-audio-port
+            max_len = 5;
         } else if (field == FIELD_NET_AUDIO) {
             max_len = std::max(20, std::min(40, getmaxx(stdscr) / 2 - 2 - col - 1));
         } else {
@@ -1188,6 +1194,13 @@ private:
                         apply_settings();
                     }
                 } catch (...) {}
+            } else if (field == FIELD_AUDIO_PORT) {  // modem73-audio-port
+                int port = atoi(buf);
+                if (port >= 1024 && port <= 65535) {
+                    audio_port::g_opts.port = port;
+                    state_.add_log("(!) Audio port changed, restart required");
+                    apply_settings();
+                }
             }
         }
     }
@@ -1435,6 +1448,8 @@ private:
             if (field == FIELD_CONTROL_PORT) return 2;
             if (field == FIELD_LAN_MODE) return 3;
             if (field == FIELD_NET_AUDIO) return 4;
+            if (field == FIELD_AUDIO_PORT_ON) return 10;  // modem73-audio-port
+            if (field == FIELD_AUDIO_PORT) return 11;  // modem73-audio-port
             return 7;
         }
         if (config_tab_ == 2) return field == FIELD_STYLE_GRAPH ? 3 : field == FIELD_STYLE_THEME ? 2 : 1;
@@ -1857,6 +1872,10 @@ private:
                 state_.graph_style = (state_.graph_style + delta + 3) % 3;
                 state_.save_appearance();
                 return;
+            case FIELD_AUDIO_PORT_ON:  // modem73-audio-port
+                audio_port::g_opts.enabled = !audio_port::g_opts.enabled;
+                state_.add_log(std::string("(!) Audio port ") + (audio_port::g_opts.enabled ? "on" : "off") + ", restart required");
+                break;
             case FIELD_NET_PORT:
                 state_.port += delta * 1;
                 state_.port = std::max(1024, std::min(65535, state_.port));
@@ -3305,12 +3324,14 @@ private:
                 attroff(COLOR_PAIR(1) | A_BOLD);
             }
             
+            if (const char* len = audio_port::clip_len(pkt.mode)) { attron(A_BOLD); printw("%5s ", len); attroff(A_BOLD); } else {  // modem73-audio-port
             attron(A_BOLD);
             printw("%4d", pkt.size);
             attroff(A_BOLD);
             attron(A_DIM);
             addstr("B ");
             attroff(A_DIM);
+            }  // modem73-audio-port
             
 
 
@@ -3373,6 +3394,7 @@ private:
                     attroff(COLOR_PAIR(2));
             }
             attron(A_DIM);
+            if (!audio_port::clip_len(sp.mode))  // modem73-audio-port
             printw("  %dB", sp.size);
             attroff(A_DIM);
         }
@@ -3825,6 +3847,7 @@ private:
                                     state_.attach_target.empty() ? "[enter] restart modem73"
                                                                  : "[enter] restart attached modem73",
                                     true);
+            row = draw_audio_port_section(row, visible_y, c1, c2);  // modem73-audio-port
         } else if (config_tab_ == 2) {
             dy = visible_y(row);
             if (dy >= 0) {
@@ -4815,6 +4838,31 @@ private:
             y += 8;
         }
         draw_pane_note(y, c3, cols, bottom);
+    }
+
+    // modem73-audio-port: CONFIG > NETWORK > AUDIO PORT. Rows must match
+    // config_field_row (10 and 11).
+    template<typename VisibleY>
+    int draw_audio_port_section(int row, VisibleY visible_y, int c1, int c2) {
+        row += 2;
+        int dy = visible_y(row);
+        if (dy >= 0) {
+            attron(A_DIM);
+            mvaddstr(dy, c1, "AUDIO PORT");
+            mvaddstr(dy, c1 + 11, "(restart)");
+            attroff(A_DIM);
+        }
+        row++;
+        dy = visible_y(row);
+        if (dy >= 0)
+            draw_field(dy, c1, c2, "Audio Port", FIELD_AUDIO_PORT_ON,
+                       audio_port::g_opts.enabled ? "ON" : "OFF", true);
+        row++;
+        dy = visible_y(row);
+        if (dy >= 0)
+            draw_field(dy, c1, c2, "Audio Port #", FIELD_AUDIO_PORT,
+                       std::to_string(audio_port::g_opts.port), true);
+        return row;
     }
 
     void draw_field(int y, int c1, int c2, const char* label, int field,
@@ -5850,6 +5898,7 @@ private:
             char pbuf[64];
             if (rw > 3) {
                 snprintf(pbuf, sizeof(pbuf), "%4dB", pkt.size);
+                if (const char* len = audio_port::clip_len(pkt.mode)) snprintf(pbuf, sizeof(pbuf), "%5s", len);  // modem73-audio-port
                 mvaddnstr(ry, c2 + 3, pbuf, rw - 3);
             }
 
