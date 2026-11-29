@@ -36,8 +36,9 @@ as the **audio port**, so the app can:
 Repos:
 - **smeegle5000/modem73-audio-port**: a fork of RFnexus/modem73, branch
   `audio-port`, on tag `v2.5.0`. The Linux version is done here.
-- **smeegle5000/modem73-win-audio-port**: the Windows version, still to
-  be made, as a fork of RFnexus/modem73-win (see `WINDOWS_PORT.md`).
+- **smeegle5000/modem73-win-audio-port**: the Windows version, a fork of
+  RFnexus/modem73-win, branch `audio-port`, on tag `v2.5.0` (see
+  `WINDOWS_PORT.md`).
 
 ## Decisions the user has made
 
@@ -113,6 +114,19 @@ sometimes about 7 dB worse than A→B.
 - **Windows is done too** (2026-11-29), in smeegle5000/modem73-win-audio-port:
   the same tests pass, plus Windows-only checks. `WINDOWS_PORT.md` >
   "Where it stands" has what's left to check on the station.
+- **Both releases are out** (2026-11-29), tag `v2.5.0-audio-port` in
+  both repos:
+  - Linux: https://github.com/smeegle5000/modem73-audio-port/releases/tag/v2.5.0-audio-port
+  - Windows: https://github.com/smeegle5000/modem73-win-audio-port/releases/tag/v2.5.0-audio-port
+
+  The Windows exe is built with Hamlib PTT, like upstream's
+  (`build-hamlib-win.sh` first; in MSYS2 it needs `x86_64-w64-mingw32-nm`
+  etc., so put small wrappers for `nm`, `ar`, `ranlib` and the like on
+  PATH). GitHub Actions is **turned off** on the Windows repo, because
+  upstream's workflow publishes its own release on any `v*` tag push.
+  Turn it back on only if you want that.
+
+  The project is finished apart from step 3 below.
 - Next steps, in order:
   1. ~~The Windows port~~ (done, and checked on station B).
   2. ~~Bench test on both stations~~ (done; only `frag` is left, with
